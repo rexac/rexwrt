@@ -37,7 +37,9 @@ esac
 		}')"
 
 	# Consider only addresses covered by a source-specific default on
-	# their own interface. Prefer the lowest upstream metric, then GUA.
+	# their own interface. Match each source the way the kernel does:
+	# longest source prefix first, then lowest metric. Among usable
+	# addresses, prefer the lowest upstream metric, then GUA.
 	candidates() {
 		for dev in $devices; do
 			ip -6 -o addr show dev "$dev" scope global | awk '
@@ -46,15 +48,27 @@ esac
 					if (a[1] ~ /^[23]/) print a[1], 0
 					if (a[1] ~ /^f[cd]/) print a[1], 1
 				}' | while read -r src rank; do
-					ip -6 route show table main default from match "$src/128" dev "$dev" |
+					ip -6 route show table main default from match "$src/128" |
 						awk -v dev="$dev" -v src="$src" -v rank="$rank" '
-						$1=="default" && $2=="from" {
-							gw="-"; metric=0
-							for (i=3;i<NF;i++) {
-								if ($i=="via") gw=$(i+1)
-								if ($i=="metric") metric=$(i+1)
+						($1=="default" && $2=="from") ||
+						($2=="default" && $3=="from") {
+							f=($1=="default" ? 2 : 3)
+							plen=(split($(f+1),prefix,"/")==2 ? prefix[2]+0 : 128)
+							gw="-"; metric=0; device=""; usable=(f==2)
+							for (i=f+2;i<=NF;i++) {
+								if ($i=="via" && i<NF) gw=$(i+1)
+								if ($i=="metric" && i<NF) metric=$(i+1)+0
+								if ($i=="dev" && i<NF) device=$(i+1)
+								if ($i=="linkdown" || $i=="dead") usable=0
 							}
-							print metric, rank, dev, src, gw
+							if (!found || plen>bestlen || (plen==bestlen && metric<bestmetric)) {
+								found=1; bestlen=plen; bestmetric=metric
+								bestdev=device; bestgw=gw; bestusable=usable
+							}
+						}
+						END {
+							if (found && bestusable && bestdev==dev)
+								print bestmetric, rank, dev, src, bestgw
 						}'
 				done
 		done

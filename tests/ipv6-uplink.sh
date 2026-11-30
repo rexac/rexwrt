@@ -10,7 +10,7 @@ ip() {
     '-6 route show table main default proto 242')
       printf '%s\n' "$routes" | awk '/proto 242/';;
     '-6 -o addr show dev uplink0 scope global') printf '%s\n' "$addresses";;
-    '-6 route show table main default from match '*'/128 dev uplink0')
+    '-6 route show table main default from match '*'/128')
       case "$9" in
         fd00::9/128) printf '%s\n' "$scoped";;
         2001:db8::9/128) printf '%s\n' "$global_route";;
@@ -49,6 +49,16 @@ global_route='default from 2001:db8::/64 via fe80::6 dev uplink0 proto static me
 routes="$(printf '%s\n%s\n' "$scoped" "$global_route")"
 check 'equally preferred uplink routes favor global unicast over ULA' \
   '-6 route add default table main dev uplink0 src 2001:db8::9 proto 242 metric 4093 via fe80::6'
+addresses="$ula"
+broad_scoped="$scoped"
+scoped="$(printf '%s\n%s\n' "$broad_scoped" 'default from fd00::9 via fe80::6 dev uplink0 proto static metric 800')"
+routes="$scoped"
+check 'most specific source prefix wins even with higher metric' \
+  '-6 route add default table main dev uplink0 src fd00::9 proto 242 metric 4093 via fe80::6'
+scoped="$(printf '%s\n%s\n' "$broad_scoped" 'unreachable default from fd00::9 dev lo proto static metric 800')"
+routes="$scoped"
+check 'a scoped reject is not bypassed by the broader route' ''
+scoped="$broad_scoped"
 routes="$(printf '%s\n%s\n' "$scoped" "$managed")"
 addresses="$ula"
 check 'an unchanged fallback is left in place' ''
