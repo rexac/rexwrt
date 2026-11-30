@@ -1,0 +1,97 @@
+# Add a fallback for router-originated IPv6 when netifd only installs
+# source-specific defaults.
+case "$ACTION" in
+	ifup|ifupdate|ifdown) ;;
+	*) return 0 ;;
+esac
+
+(
+	proto=242
+	metric=4093
+	routes="$(ip -6 route show table main default)" || exit 0
+	remove_fallback() {
+		if printf '%s\n' "$routes" | grep -Eq "^default .*proto $proto .*metric $metric( |$)"; then
+			ip -6 route del default table main proto "$proto" metric "$metric" 2>/dev/null || :
+		fi
+	}
+
+	# Keep an ordinary default (including an explicit reject route) intact.
+	if printf '%s\n' "$routes" | awk -v proto="$proto" -v metric="$metric" '
+		NF {
+			src=0; p=""; m=""
+			for (i=1;i<NF;i++) {
+				if ($i=="from") src=1
+				if ($i=="proto") p=$(i+1)
+				if ($i=="metric") m=$(i+1)
+			}
+			if (!src && !(p==proto && m==metric)) ordinary=1
+		}
+		END { exit !ordinary }'; then
+		remove_fallback
+		exit 0
+	fi
+
+	devices="$(printf '%s\n' "$routes" | awk '
+		$1=="default" && $2=="from" {
+			for (i=3;i<NF;i++) if ($i=="dev" && !seen[$(i+1)]++) print $(i+1)
+		}')"
+
+	# Consider only addresses covered by a source-specific default on
+	# their own interface. Prefer the lowest upstream metric, then GUA.
+	candidates() {
+		for dev in $devices; do
+			ip -6 -o addr show dev "$dev" scope global | awk '
+				!/tentative|dadfailed|deprecated/ {
+					split($4,a,"/")
+					if (a[1] ~ /^[23]/) print a[1], 0
+					if (a[1] ~ /^f[cd]/) print a[1], 1
+				}' | while read -r src rank; do
+					ip -6 route show table main default from match "$src/128" dev "$dev" |
+						awk -v dev="$dev" -v src="$src" -v rank="$rank" '
+						$1=="default" && $2=="from" {
+							gw="-"; metric=0
+							for (i=3;i<NF;i++) {
+								if ($i=="via") gw=$(i+1)
+								if ($i=="metric") metric=$(i+1)
+							}
+							print metric, rank, dev, src, gw
+						}'
+				done
+		done
+	}
+
+	# An ifup event can arrive while the address is still undergoing DAD.
+	for attempt in 1 2 3 4 5; do
+		choice="$(candidates | sort -k1,1n -k2,2n | head -n 1)"
+		[ -n "$choice" ] && break
+		[ -n "$devices" ] && [ "$ACTION" != ifdown ] && [ "$attempt" -lt 5 ] || break
+		sleep 1
+	done
+	if [ -z "$choice" ]; then
+		remove_fallback
+		exit 0
+	fi
+
+	set -- $choice
+	dev="$3"; src="$4"; gw="$5"
+	current="$(ip -6 route show table main default proto "$proto")" || exit 0
+	if printf '%s\n' "$current" | awk -v dev="$dev" -v src="$src" -v gw="$gw" -v metric="$metric" '
+		$1=="default" {
+			d=""; s=""; g="-"; m=""
+			for (i=2;i<NF;i++) {
+				if ($i=="dev") d=$(i+1)
+				if ($i=="src") s=$(i+1)
+				if ($i=="via") g=$(i+1)
+				if ($i=="metric") m=$(i+1)
+			}
+			if (d==dev && s==src && g==gw && m==metric) found=1
+		}
+		END { exit !found }'; then
+		exit 0
+	fi
+
+	remove_fallback
+	set -- default table main dev "$dev" src "$src" proto "$proto" metric "$metric"
+	[ "$gw" = "-" ] || set -- "$@" via "$gw"
+	ip -6 route add "$@" || :
+)

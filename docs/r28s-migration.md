@@ -58,11 +58,10 @@ the adapter does not alter a running router.
 Fresh R28S installations prepare `wwan` and `wwan6` for a wireless uplink;
 select the upstream SSID and credentials in LuCI. IPv6 RA, DHCPv6 and NDP
 relay support the verified REX uplink, which supplies an on-link /64 without
-prefix delegation. `extendprefix` is disabled. A hotplug hook selects the
-uplink's global source address for router-originated IPv6 traffic and removes
-the fallback default route when `wwan6` goes down. This relay configuration
-is intended for that upstream topology; routed prefix delegation requires
-LAN RA/DHCPv6 server mode instead. Restored network settings are preserved.
+prefix delegation. `extendprefix` is disabled. The shared RexWrt IPv6 hook
+also covers the R28S wireless uplink. The relay setting is specific to this
+upstream topology; routed prefix delegation requires LAN RA/DHCPv6 server
+mode instead. Restored network settings are preserved.
 
 Hardware validation on November 21, 2026 confirmed that DOORLINK, the REX
 station, LAN client IPv6 and Tailscale IPv6 recovered after a reboot. IPv6

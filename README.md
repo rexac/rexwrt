@@ -38,6 +38,15 @@ it requires the `SEC_TOKEN` repository secret with dispatch permission.
 It runs daily, deleting completed runs older than 7 days
 while keeping at least the latest 20 runs per workflow. It also supports manual dry runs.
 
+## IPv6 uplink fallback
+
+All RexWrt images include a hook for uplinks that install only IPv6 default
+routes tied to a source prefix. It selects an address covered by one of those
+routes and supplies a fallback default for router traffic such as Tailscale
+probes. It works with wired and wireless uplinks and leaves an existing
+ordinary default route alone. A unique local address (ULA) is usable when
+the upstream already provides IPv6 internet access for that source.
+
 ## NanoPi R28S
 
 Stable and snapshot use generated patches for the selected OpenWrt kernel.

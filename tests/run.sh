@@ -12,7 +12,7 @@ while IFS= read -r -d '' file; do bash -n "$file"; done < <(
 bash -n "$root/rexwrt"
 sh -n "$root/overlay/etc/uci-defaults/99-init-settings"
 sh -n "$root/devices/nanopi-r28s/overlay/etc/uci-defaults/90-r28s-network"
-sh -n "$root/devices/nanopi-r28s/overlay/etc/hotplug.d/iface/95-rexwrt-wwan6-default"
+sh -n "$root/overlay/etc/hotplug.d/iface/95-ipv6-default"
 pass 'active shell scripts parse'
 
 expected=$'nanopi-neo2-black\nnanopi-r28s\nx86-64'
@@ -194,6 +194,7 @@ done
 [[ ! -e "$work/curl.log" ]] || fail 'NEO2 dry run accessed network'
 pass 'NEO2 Black dynamically selects kernel and U-Boot versions without dry-run writes'
 
+sh "$root/tests/ipv6-uplink.sh"
 bash "$root/tests/neo2.sh"
 bash "$root/tests/r28s.sh"
 bash "$root/tests/build.sh"
