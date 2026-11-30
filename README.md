@@ -41,11 +41,13 @@ while keeping at least the latest 20 runs per workflow. It also supports manual 
 ## IPv6 uplink fallback
 
 All RexWrt images include a hook for uplinks that install only IPv6 default
-routes tied to a source prefix. It selects an address covered by one of those
-routes and supplies a fallback default for router traffic such as Tailscale
-probes. It works with wired and wireless uplinks and leaves an existing
-ordinary default route alone. A unique local address (ULA) is usable when
-the upstream already provides IPv6 internet access for that source.
+routes tied to a source prefix. It selects an address covered by a current
+uplink route and supplies a fallback in a separate routing table for traffic
+originating on the router, including Tailscale probes. Forwarded traffic keeps
+its existing policy, and ordinary default routes take precedence. A unique
+local address (ULA) can work if the upstream provides internet access for it.
+If table 4093 or a required rule priority is already in use, the hook logs the
+conflict and leaves the existing policy intact.
 
 ## NanoPi R28S
 

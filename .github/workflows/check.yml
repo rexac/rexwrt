@@ -15,3 +15,5 @@ jobs:
       - uses: actions/checkout@v6
       - name: Run offline checks
         run: ./rexwrt check
+      - name: Validate IPv6 policy on Linux
+        run: sudo sh tests/ipv6-uplink-kernel.sh
