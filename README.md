@@ -62,9 +62,10 @@ settings while keeping OpenWrt's DHCP and DNS defaults.
 Connect to `RexWrt-R28S` (default key: `abcd1234`) to reach `192.168.5.1`.
 The board's wired LAN/WAN assignments are retained. Fresh installations do
 not create a door intercom bridge or change the global firewall policy. Install
-Doorlink separately and provision unused intercom ports from its LuCI page.
-For ports currently assigned to LAN/WAN, verify another management path and
-release the intended ports before applying Doorlink's network setup.
+Doorlink separately if the device is dedicated to intercom use. On an R28S
+first install, Doorlink takes over both Ethernet ports from wired LAN/WAN.
+For a live installation, use management Wi-Fi or another independent path;
+any wired management session or uplink through those ports will be lost.
 An upgrade that keeps settings keeps an existing intercom bridge and its IP.
 
 This adaptation is experimental; full firmware and hardware validation, including
