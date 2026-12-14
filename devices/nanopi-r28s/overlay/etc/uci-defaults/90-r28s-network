@@ -9,8 +9,9 @@ uci set network.rexwrt_local_ipv4.lookup=main
 uci set network.rexwrt_local_ipv4.suppress_prefixlength=0
 uci commit network
 
-# Keep settings restored from earlier RexWrt R28S installations.
-if [ "$(uci -q get network.doorlink)" = interface ]; then
+# Keep restored R28S network settings, including legacy Doorlink profiles.
+if [ "$(uci -q get network.lan.rexwrt_r28s_initialized)" = 1 ] ||
+   [ "$(uci -q get network.doorlink)" = interface ]; then
   exit 0
 fi
 
@@ -35,23 +36,16 @@ delete_if_present() {
   fi
 }
 
-# The LAN bridge has no wired ports; both Ethernet ports belong to doorlink.
-lan_bridge=$(find_section network device br-lan) || lan_bridge=network.br_lan
-config set "$lan_bridge=device"
-config set "$lan_bridge.name=br-lan"
-config set "$lan_bridge.type=bridge"
-config set "$lan_bridge.bridge_empty=1"
-delete_if_present "$lan_bridge.ports"
+# Keep the board's wired LAN/WAN assignments; Doorlink provisions its own
+# network only after the operator chooses the intercom ports.
+config set network.lan=interface
+config set network.lan.proto=static
 delete_if_present network.lan.ipaddr
 delete_if_present network.lan.netmask
-delete_if_present network.wan6
-delete_if_present network.wan
-config set network.lan=interface
-config set network.lan.device=br-lan
-config set network.lan.proto=static
 config set network.lan.ipaddr=192.168.5.1
 config set network.lan.netmask=255.255.255.0
 config set network.lan.ip6assign=60
+config set network.lan.rexwrt_r28s_initialized=1
 
 # Prepare the wireless uplink without storing an upstream SSID or password.
 config set network.wwan=interface
@@ -74,18 +68,6 @@ config set dhcp.wwan6.ndp=relay
 config set dhcp.lan.ra=relay
 config set dhcp.lan.dhcpv6=relay
 config set dhcp.lan.ndp=relay
-
-config set network.br_doorlink=device
-config set network.br_doorlink.name=br-doorlink
-config set network.br_doorlink.type=bridge
-delete_if_present network.br_doorlink.ports
-config add_list network.br_doorlink.ports=eth0
-config add_list network.br_doorlink.ports=eth1
-config set network.doorlink=interface
-config set network.doorlink.device=br-doorlink
-config set network.doorlink.proto=static
-config set network.doorlink.ipaddr=172.16.0.201
-config set network.doorlink.netmask=255.255.0.0
 
 # Keep the detected radio identity and use the AP mode verified on R28S.
 [ -f /etc/config/wireless ] || touch /etc/config/wireless
@@ -110,20 +92,14 @@ config set wireless.default_radio0.network=lan
 config set wireless.default_radio0.mode=ap
 config set wireless.default_radio0.encryption=psk2
 config set wireless.default_radio0.key=abcd1234
-config set wireless.default_radio0.ssid=DOORLINK
+config set wireless.default_radio0.ssid=RexWrt-R28S
 
-# Keep OpenWrt's rules and masquerading; change only the R28S WAN and policies.
-wan_zone=$(find_section firewall zone wan)
-delete_if_present "$wan_zone.network"
-config add_list "$wan_zone.network=doorlink"
-config set "$wan_zone.forward=ACCEPT"
-config set 'firewall.@defaults[0].input=ACCEPT'
-config set 'firewall.@defaults[0].forward=ACCEPT'
+# Keep wireless management access without changing WAN or global policies.
 lan_zone=$(find_section firewall zone lan)
 config add_list "$lan_zone.network=wwan"
 config add_list "$lan_zone.network=wwan6"
 
-# Commit network last because doorlink marks a completed first boot.
+# Commit network last because the LAN marker records a completed first boot.
 for package in wireless firewall dhcp network; do
   config commit "$package"
 done

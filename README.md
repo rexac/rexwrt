@@ -59,9 +59,13 @@ Resolved R28S revisions are saved with the build output.
 GitHub Releases uploads only firmware images.
 On first boot, `90-r28s-network` applies R28S network, wireless, and firewall
 settings while keeping OpenWrt's DHCP and DNS defaults.
-Connect to `DOORLINK` (default key: `abcd1234`) to reach `192.168.5.1`;
-both Ethernet ports belong to the `doorlink` bridge. Flash without keeping
-settings to use these defaults on an existing installation.
+Connect to `RexWrt-R28S` (default key: `abcd1234`) to reach `192.168.5.1`.
+The board's wired LAN/WAN assignments are retained. Fresh installations do
+not create a door intercom bridge or change the global firewall policy. Install
+Doorlink separately and provision unused intercom ports from its LuCI page.
+For ports currently assigned to LAN/WAN, verify another management path and
+release the intended ports before applying Doorlink's network setup.
+An upgrade that keeps settings keeps an existing intercom bridge and its IP.
 
 This adaptation is experimental; full firmware and hardware validation, including
 Wi-Fi, Bluetooth and eMMC boot, must be checked separately. Start with microSD.
