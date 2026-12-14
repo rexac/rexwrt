@@ -9,8 +9,9 @@ uci set network.rexwrt_local_ipv4.lookup=main
 uci set network.rexwrt_local_ipv4.suppress_prefixlength=0
 uci commit network
 
-# Keep restored R28S network settings, including legacy Doorlink profiles.
+# Keep restored R28S network settings, including current and legacy intercom profiles.
 if [ "$(uci -q get network.lan.rexwrt_r28s_initialized)" = 1 ] ||
+   [ "$(uci -q get network.michoi)" = interface ] ||
    [ "$(uci -q get network.doorlink)" = interface ]; then
   exit 0
 fi
@@ -36,7 +37,7 @@ delete_if_present() {
   fi
 }
 
-# Keep the board's wired LAN/WAN assignments; Doorlink provisions its own
+# Keep the board's wired LAN/WAN assignments; Michoi provisions its own
 # network only after the operator chooses the intercom ports.
 config set network.lan=interface
 config set network.lan.proto=static

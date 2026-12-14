@@ -76,7 +76,9 @@ Fresh installations keep the board's wired LAN/WAN topology and use a
 generic management AP. The firmware does not create the intercom bridge
 or set door-specific firewall defaults. Existing intercom installations
 are preserved when settings are restored; the independent LAN initialization
-marker identifies newer settings without relying on a Doorlink interface.
+marker identifies newer settings without relying on an intercom interface.
+Restored configurations with either the Michoi interface or its legacy
+Doorlink predecessor are also preserved.
 
 Source revisions, the exact kernel release, input hashes and a replay bundle are
 saved under `OPENWRT/.rexwrt/r28s/`. Revisions are copied to the build output
