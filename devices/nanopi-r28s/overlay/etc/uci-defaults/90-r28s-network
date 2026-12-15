@@ -92,8 +92,8 @@ config set wireless.default_radio0.disabled=0
 config set wireless.default_radio0.network=lan
 config set wireless.default_radio0.mode=ap
 config set wireless.default_radio0.encryption=psk2
-config set wireless.default_radio0.key=abcd1234
-config set wireless.default_radio0.ssid=RexWrt-R28S
+config set wireless.default_radio0.key=rexwrt-r28s
+config set wireless.default_radio0.ssid=DoorMix
 
 # Keep wireless management access without changing WAN or global policies.
 lan_zone=$(find_section firewall zone lan)

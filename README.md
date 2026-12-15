@@ -59,7 +59,9 @@ Resolved R28S revisions are saved with the build output.
 GitHub Releases uploads only firmware images.
 On first boot, `90-r28s-network` applies R28S network, wireless, and firewall
 settings while keeping OpenWrt's DHCP and DNS defaults.
-Connect to `RexWrt-R28S` (default key: `abcd1234`) to reach `192.168.5.1`.
+The default hostname and Wi-Fi SSID are both `DoorMix`. Connect using the
+default Wi-Fi password `rexwrt-r28s` (WPA2-PSK), then open `192.168.5.1`.
+Change the default Wi-Fi password after setup.
 The board's wired LAN/WAN assignments are retained. Fresh installations do
 not create a door intercom bridge or change the global firewall policy. Install
 the standalone Michoi plugin separately if the device is dedicated to intercom

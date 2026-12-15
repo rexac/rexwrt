@@ -1,8 +1,11 @@
 #!/bin/sh
 
+# Allow device overlays to override the default hostname.
+default_hostname=$(cat /etc/rexwrt/default-hostname 2>/dev/null) || default_hostname=RexWrt
+
 # Set default system preferences
 uci batch <<EOF
-set system.@system[0].hostname='RexWrt'
+set system.@system[0].hostname='${default_hostname:-RexWrt}'
 set system.@system[0].zonename='Asia/Shanghai'
 set system.@system[0].timezone='CST-8'
 delete system.ntp.server
