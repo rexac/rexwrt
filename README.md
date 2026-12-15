@@ -51,12 +51,15 @@ conflict and leaves the existing policy intact.
 
 ## NanoPi R28S
 
-Stable and snapshot preserve native OpenWrt R28S support where present.
-Missing board support is generated from official OpenWrt main for the selected kernel;
-older targets import OpenWrt main’s U-Boot recipe, patches, rkbin and matching build helpers.
-Each fresh build resolves current OpenWrt, Armbian and Radxa branches.
-Wireless integration follows Armbian's AIC8800D80 SDIO/UART setup.
-Vendor low CPU frequencies are added only when absent, with conservative voltages.
+Stable and snapshot detect support from source content, without fixed version rules.
+Native OpenWrt device trees, board settings and bootloaders are preserved.
+Missing board support is dynamically backported from official OpenWrt `main`
+to the selected OpenWrt kernel. Missing bootloader support imports the complete
+U-Boot package, patches, `rkbin` and matching build helpers from the same main commit.
+Each fresh build follows current OpenWrt, Armbian and Radxa branches.
+RexWrt retains the Radxa AIC8800 driver, Armbian SDIO/UART Bluetooth integration
+and AP/STA coexistence fixes. Missing vendor low CPU frequencies are added with
+conservative voltages; existing frequencies and voltages are retained.
 Resolved R28S revisions are saved with the build output.
 GitHub Releases uploads only firmware images.
 On first boot, `90-r28s-network` applies R28S network, wireless, and firewall
