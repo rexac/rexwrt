@@ -1,11 +1,16 @@
 #!/bin/sh
 
-# Allow device overlays to override the default hostname.
-default_hostname=$(cat /etc/rexwrt/default-hostname 2>/dev/null) || default_hostname=RexWrt
+. /lib/functions.sh
+
+board=$(board_name)
+case "$board" in
+  friendlyarm,nanopi-r28s) default_hostname=DoorMix ;;
+  *) default_hostname=RexWrt ;;
+esac
 
 # Set default system preferences
 uci batch <<EOF
-set system.@system[0].hostname='${default_hostname:-RexWrt}'
+set system.@system[0].hostname='$default_hostname'
 set system.@system[0].zonename='Asia/Shanghai'
 set system.@system[0].timezone='CST-8'
 delete system.ntp.server
@@ -26,7 +31,7 @@ rm -rf /tmp/luci-modulecache
 rm -rf /tmp/luci-indexcache
 
 # Keep device-specific network and DHCP defaults intact.
-if [ ! -f /etc/rexwrt/preserve-network ]; then
+if [ "$board" != friendlyarm,nanopi-r28s ]; then
 # Set default network preferences
 uci batch <<EOF
 delete network.lan.ipaddr
@@ -69,11 +74,5 @@ fi
 
 # Try to execute init.sh (if exists)
 [ -f "/boot/init.sh" ] && /bin/sh /boot/init.sh
-
-# Remove the first-boot marker and its directory if no other files are present.
-if [ -f /etc/rexwrt/preserve-network ]; then
-  rm -f /etc/rexwrt/preserve-network || exit 1
-  rmdir /etc/rexwrt 2>/dev/null || :
-fi
 
 exit 0

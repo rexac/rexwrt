@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 include $(INCLUDE_DIR)/kernel.mk
 
-PKG_NAME:=uboot-rexwrt-r28s
+PKG_NAME:=uboot-nanopi-r28s-fallback
 PKG_VERSION:=0~@BOOT@
 PKG_RELEASE:=1
 PKG_SOURCE_PROTO:=git
@@ -20,13 +20,13 @@ define U-Boot/Default
   HIDDEN:=1
 endef
 
-define U-Boot/rexwrt-r28s
+define U-Boot/nanopi-r28s-fallback
   NAME:=NanoPi R28S (official upstream)
   UBOOT_CONFIG:=@BOOTCONFIG@
   BUILD_DEVICES:=friendlyarm_nanopi-r28s
 endef
 
-UBOOT_TARGETS:=rexwrt-r28s
+UBOOT_TARGETS:=nanopi-r28s-fallback
 UBOOT_CONFIGURE_VARS+=USE_PRIVATE_LIBGCC=yes
 UBOOT_CUSTOMIZE_CONFIG:= \
 	--disable TOOLS_MKEFICAPSULE \
@@ -46,7 +46,7 @@ endef
 
 define Build/InstallDev
 	$(INSTALL_DIR) $(STAGING_DIR_IMAGE)
-	$(CP) $(PKG_BUILD_DIR)/u-boot-rockchip.bin $(STAGING_DIR_IMAGE)/rexwrt-r28s-u-boot-rockchip.bin
+	$(CP) $(PKG_BUILD_DIR)/u-boot-rockchip.bin $(STAGING_DIR_IMAGE)/nanopi-r28s-fallback-u-boot-rockchip.bin
 endef
 
 define Package/u-boot/install/default

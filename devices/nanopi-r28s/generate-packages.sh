@@ -19,7 +19,7 @@ bl31=$(jq -r .bl31 "$sources/sources.json")
 [[ "$bootconfig" =~ ^[a-zA-Z0-9_-]+$ ]] || upstream_die 'Invalid U-Boot configuration'
 [[ "$ddr" =~ ^rk3528_[a-zA-Z0-9_.-]+\.bin$ && "$bl31" =~ ^rk3528_[a-zA-Z0-9_.-]+\.elf$ ]] || upstream_die 'Invalid boot firmware names'
 for name in "$ddr" "$bl31"; do [[ -s "$sources/boot/files/$name" ]] || upstream_die "Missing firmware: $name"; done
-bootdir=$output/package/boot/uboot-rexwrt-r28s
+bootdir=$output/package/boot/uboot-nanopi-r28s-fallback
 wifidir=$output/package/kernel/aic8800-sdio
 mkdir -p "$bootdir/files" "$wifidir"
 cp "$sources/boot/files/$ddr" "$sources/boot/files/$bl31" "$bootdir/files/"

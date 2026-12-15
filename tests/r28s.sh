@@ -172,7 +172,7 @@ NETWORK
   "$project/rexwrt" adapt --device nanopi-r28s --source "$tree" > "$work/log"
   if [[ "$kernel" == 7.12 ]]; then
     grep -q 'UBOOT_DEVICE_NAME := upstream-r28s' "$tree/target/linux/rockchip/image/armv8.mk" || fail 'upstream boot selection changed'
-    [[ ! -d "$tree/package/boot/uboot-rexwrt-r28s" ]] || fail 'redundant boot package generated'
+    [[ ! -d "$tree/package/boot/uboot-nanopi-r28s-fallback" ]] || fail 'redundant boot package generated'
   else
     # Evaluate the generated profile: setting SOC alone leaves FIT addresses empty.
     addresses=$(make --no-print-directory -s -f - PROFILE_FILE="$tree/target/linux/rockchip/image/armv8.mk" <<'MAKE'
@@ -184,9 +184,9 @@ inspect:
 MAKE
     )
     [[ "$addresses" == 'rk3528 0x03000000 0x03000000' ]] || fail "invalid FIT addresses: $addresses"
-    grep -q 'u-boot-rexwrt-r28s' "$tree/target/linux/rockchip/image/armv8.mk" || fail 'boot package selection'
-    grep -q 'https://github.com/u-boot/u-boot.git' "$tree/package/boot/uboot-rexwrt-r28s/Makefile" || fail 'official boot source'
-    cmp "$sources/boot/files/rk3528_ddr_fixture.bin" "$tree/package/boot/uboot-rexwrt-r28s/files/rk3528_ddr_fixture.bin" || fail 'binary firmware damaged'
+    grep -q 'u-boot-nanopi-r28s-fallback' "$tree/target/linux/rockchip/image/armv8.mk" || fail 'boot package selection'
+    grep -q 'https://github.com/u-boot/u-boot.git' "$tree/package/boot/uboot-nanopi-r28s-fallback/Makefile" || fail 'official boot source'
+    cmp "$sources/boot/files/rk3528_ddr_fixture.bin" "$tree/package/boot/uboot-nanopi-r28s-fallback/files/rk3528_ddr_fixture.bin" || fail 'binary firmware damaged'
   fi
   grep -q 'request_module("aic8800_fdrv")' "$tree/target/linux/rockchip/patches-$kernel/999-rexwrt-r28s.patch" || fail 'Bluetooth module linkage'
   grep -q 'opp-408000000' "$tree/target/linux/rockchip/patches-$kernel/999-rexwrt-r28s.patch" || fail 'missing vendor low OPP'
@@ -200,7 +200,7 @@ MAKE
   version=$(make --no-print-directory -s -f "$work/version.mk" TOPDIR="$tree" inspect)
   [[ "$version" == "$((7*65536+12*256+1))" ]] || fail "wireless metadata version: $version"
   # APK requires a numeric version prefix; retain the exact Git revision after ~.
-  for recipe in "$tree/package/kernel/aic8800-sdio/Makefile" "$tree/package/boot/uboot-rexwrt-r28s/Makefile"; do
+  for recipe in "$tree/package/kernel/aic8800-sdio/Makefile" "$tree/package/boot/uboot-nanopi-r28s-fallback/Makefile"; do
     [[ -f "$recipe" ]] || continue
     package_version=$(sed -n 's/^PKG_VERSION:=//p' "$recipe")
     source_version=$(sed -n 's/^PKG_SOURCE_VERSION:=//p' "$recipe")

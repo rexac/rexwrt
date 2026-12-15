@@ -113,6 +113,7 @@ configure_source() {
   if [[ -d "$DEVICE_DIR/overlay" ]]; then
     cp -R "$DEVICE_DIR/overlay/." "$OPENWRTROOT/files/"
   fi
+  check_firmware_paths "$OPENWRTROOT/files"
   # Device support is independent of package customization and always runs first.
   adapt_device
   (
@@ -154,9 +155,10 @@ compile_source() {
     # Surface device failures before unrelated Go and container packages start.
     # Individual package targets resolve their dependencies through OpenWrt.
     if [[ "$DEVICE" == nanopi-r28s ]]; then
-      for target in package/kernel/aic8800-sdio/compile package/boot/uboot-rexwrt-r28s/compile; do
-        make "$target" -j"$JOBS" V="${V:-}"
-      done
+      make package/kernel/aic8800-sdio/compile -j"$JOBS" V="${V:-}"
+      if [[ -f package/boot/uboot-nanopi-r28s-fallback/Makefile ]]; then
+        make package/boot/uboot-nanopi-r28s-fallback/compile -j"$JOBS" V="${V:-}"
+      fi
     fi
     if [[ "$scope" == full ]]; then
       for target in package/compile package/index; do
@@ -169,6 +171,14 @@ compile_source() {
 generate_images() {
   linux_only; require_source
   (cd "$OPENWRTROOT" && make package/install -j"$JOBS" V="${V:-}" && make target/install -j"$JOBS" V="${V:-}")
+  local root checked=0
+  for root in "$OPENWRTROOT"/build_dir/target-*/root-"$TARGET_BOARD"* \
+              "$OPENWRTROOT"/build_dir/target-*/linux-"${TARGET_BOARD}_${TARGET_SUBTARGET}"/target-dir-*; do
+    [[ -d "$root" ]] || continue
+    check_firmware_paths "$root"
+    checked=1
+  done
+  (( checked )) || die "No staged firmware root found for $TARGET_BOARD"
   bash "$REXWRT_ROOT/scripts/collect-images.sh"
 }
 

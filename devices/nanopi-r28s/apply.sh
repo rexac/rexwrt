@@ -85,7 +85,7 @@ cp "$work/kernel/999-rexwrt-r28s.patch" "$after/$patch"
 
 if grep -q '^define Device/friendlyarm_nanopi-r28s$' "$after/$image"; then
   # Preserve an upstream profile and its bootloader; add missing wireless packages.
-  rm -rf "$after/package/boot/uboot-rexwrt-r28s"
+  rm -rf "$after/package/boot/uboot-nanopi-r28s-fallback"
   awk '
     /^define Device\/friendlyarm_nanopi-r28s$/ {active=1; count++}
     active && /^endef$/ {
@@ -105,8 +105,8 @@ define Device/friendlyarm_nanopi-r28s
   DEVICE_VENDOR := FriendlyElec
   DEVICE_MODEL := NanoPi R28S
   DEVICE_DTS := rk3528-nanopi-r28s
-  UBOOT_DEVICE_NAME := rexwrt-r28s
-  DEVICE_PACKAGES := u-boot-rexwrt-r28s kmod-r8169 kmod-gpio-button-hotplug \
+  UBOOT_DEVICE_NAME := nanopi-r28s-fallback
+  DEVICE_PACKAGES := u-boot-nanopi-r28s-fallback kmod-r8169 kmod-gpio-button-hotplug \
 	  kmod-aic8800-sdio kmod-r28s-bluetooth bluez-daemon bluez-utils wpad-basic-mbedtls
 endef
 TARGET_DEVICES += friendlyarm_nanopi-r28s

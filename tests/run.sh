@@ -23,6 +23,36 @@ for pair in nanopi-neo2-black:sunxi/cortexa53 nanopi-r28s:rockchip/armv8 x86-64:
   grep -Fx "Target: $target" "$work/plan" >/dev/null || fail "$device target"
 done
 pass 'device discovery and target resolution'
+
+# Replay the first-boot preferences without touching the host's /etc or /tmp.
+awk '/^# Disable logging in dnsmasq/{exit} {print}' "$root/overlay/etc/uci-defaults/99-init-settings" |
+  sed -e '/^\. \/lib\/functions\.sh$/d' -e '/^rm -rf \/tmp\//d' \
+      -e 's@^/etc/init.d/network reload$@:@' -e 's@^/etc/init.d/odhcpd reload$@:@' > "$work/first-boot"
+for entry in 'friendlyarm,nanopi-r28s:DoorMix' 'friendlyarm,nanopi-neo2-black:RexWrt' 'x86/64:RexWrt'; do
+  board_id=${entry%:*}
+  hostname=${entry##*:}
+  DEVICE_BOARD=$board_id sh -ec '
+    board_name() { printf "%s\n" "$DEVICE_BOARD"; }
+    uci() { test "$1" = batch && cat; }
+    . "$1"
+  ' sh "$work/first-boot" > "$work/defaults"
+  grep -Fxq "set system.@system[0].hostname='$hostname'" "$work/defaults" || fail "$board_id hostname"
+  if [[ "$hostname" == DoorMix ]]; then
+    if grep -q '^commit network$' "$work/defaults"; then fail 'shared network defaults would override R28S'; fi
+  else
+    grep -Fxq 'commit network' "$work/defaults" || fail "$board_id lost shared network defaults"
+  fi
+done
+for device in nanopi-r28s nanopi-neo2-black x86-64; do
+  image="$work/overlay-$device"
+  mkdir -p "$image"
+  cp -R "$root/overlay/." "$image/"
+  if [[ -d "$root/devices/$device/overlay" ]]; then
+    cp -R "$root/devices/$device/overlay/." "$image/"
+  fi
+  bash -c 'source "$1/scripts/lib/common.sh"; check_firmware_paths "$2"' _ "$root" "$image"
+done
+pass 'first-boot hostnames and network isolation without device marker files'
 for device in nanopi-r28s nanopi-neo2-black x86-64; do
   bash -c 'source "$1/scripts/lib/common.sh"; DEVICE=$2; load_device; seed_config' _ "$root" "$device" > "$work/seed"
   for package in luci-app-hd-idle luci-app-mosdns luci-app-openlist luci-app-podman podman; do
@@ -153,6 +183,13 @@ for branch in main v25.12.6; do
   expected=$'tools/compile -j2 V=s\ntoolchain/compile -j2 V=s\ntarget/compile -j2 V=s\npackage/kernel/aic8800-sdio/compile -j2 V=s'
   [[ $(cat "$work/preflight.log") == "$expected" ]] || fail 'preflight compiled unrelated packages or hid diagnostics'
 done
+mkdir -p "$source_tree/package/boot/uboot-nanopi-r28s-fallback"
+# A selected upstream bootloader must not depend on the fallback recipe.
+: > "$work/no-fallback.log"
+MAKE_LOG="$work/no-fallback.log" PATH="$work/bin:$PATH" "$root/rexwrt" preflight \
+  --device nanopi-r28s --source "$source_tree" > "$work/error" 2>&1
+if grep -q 'uboot-nanopi-r28s-fallback' "$work/no-fallback.log"; then fail 'missing fallback was compiled'; fi
+: > "$source_tree/package/boot/uboot-nanopi-r28s-fallback/Makefile"
 for device in nanopi-r28s x86-64; do
   for stage in preflight compile; do
     : > "$work/order.log"
@@ -161,13 +198,33 @@ for device in nanopi-r28s x86-64; do
     awk '{print $1}' "$work/order.log" > "$work/targets"
     expected=$'tools/compile\ntoolchain/compile\ntarget/compile'
     if [[ "$device" == nanopi-r28s ]]; then
-      expected+=$'\npackage/kernel/aic8800-sdio/compile\npackage/boot/uboot-rexwrt-r28s/compile'
+      expected+=$'\npackage/kernel/aic8800-sdio/compile\npackage/boot/uboot-nanopi-r28s-fallback/compile'
     fi
     if [[ "$stage" == compile ]]; then expected+=$'\npackage/compile\npackage/index\ndiffconfig'; fi
     [[ $(cat "$work/targets") == "$expected" ]] || fail "$device $stage target order or isolation"
   done
 done
 pass 'device preflight fails early with verbose logs; full builds check devices before other packages'
+
+# Reject case-insensitive file or directory names in both forms of staged rootfs.
+target_build=$source_tree/build_dir/target-test
+rootfs=$target_build/root-rockchip
+device_root=$target_build/linux-rockchip_armv8/target-dir-test
+mkdir -p "$rootfs/etc" "$device_root/etc"
+for entry in "$rootfs/etc/ReXwRt" "$device_root/etc/test-RexWrt.conf"; do
+  if [[ "$entry" == *.conf ]]; then : > "$entry"; else mkdir "$entry"; fi
+  if MAKE_LOG="$work/images.log" PATH="$work/bin:$PATH" RELEASE_DIR="$work/blocked" \
+      "$root/rexwrt" images --device nanopi-r28s --source "$source_tree" > "$work/error" 2>&1; then
+    fail 'forbidden firmware path did not block image collection'
+  fi
+  grep -Fq "Forbidden name in firmware: etc/${entry##*/}" "$work/error" || fail 'missing forbidden path diagnostic'
+  [[ ! -e "$work/blocked" ]] || fail 'forbidden image was collected'
+  rm -rf "$entry"
+done
+MAKE_LOG="$work/images.log" PATH="$work/bin:$PATH" RELEASE_DIR="$work/clean" \
+  "$root/rexwrt" images --device nanopi-r28s --source "$source_tree" > "$work/error" 2>&1
+[[ -d "$work/clean" ]] || fail 'clean firmware was not collected'
+pass 'image collection rejects forbidden paths in shared and per-device roots'
 
 # NEO2 Black selects Armbian sources from detected versions, not fixed patches.
 neo_tree=$work/neo

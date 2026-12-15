@@ -6,6 +6,11 @@ export REXWRT_ROOT
 die() { printf 'rexwrt: %s\n' "$*" >&2; exit 1; }
 log() { printf '\n[rexwrt] %s\n' "$*"; }
 require_command() { command -v "$1" >/dev/null 2>&1 || die "Required command not found: $1"; }
+check_firmware_paths() {
+  local root=$1 match
+  match=$(find "$root" -iname '*rexwrt*' -print -quit) || die "Cannot inspect firmware paths in $root"
+  [[ -z "$match" ]] || die "Forbidden name in firmware: ${match#"$root"/}"
+}
 seed_config() {
   # Device settings override shared defaults without duplicate Kconfig symbols.
   awk '
