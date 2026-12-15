@@ -183,13 +183,6 @@ for branch in main v25.12.6; do
   expected=$'tools/compile -j2 V=s\ntoolchain/compile -j2 V=s\ntarget/compile -j2 V=s\npackage/kernel/aic8800-sdio/compile -j2 V=s'
   [[ $(cat "$work/preflight.log") == "$expected" ]] || fail 'preflight compiled unrelated packages or hid diagnostics'
 done
-mkdir -p "$source_tree/package/boot/uboot-nanopi-r28s-fallback"
-# A selected upstream bootloader must not depend on the fallback recipe.
-: > "$work/no-fallback.log"
-MAKE_LOG="$work/no-fallback.log" PATH="$work/bin:$PATH" "$root/rexwrt" preflight \
-  --device nanopi-r28s --source "$source_tree" > "$work/error" 2>&1
-if grep -q 'uboot-nanopi-r28s-fallback' "$work/no-fallback.log"; then fail 'missing fallback was compiled'; fi
-: > "$source_tree/package/boot/uboot-nanopi-r28s-fallback/Makefile"
 for device in nanopi-r28s x86-64; do
   for stage in preflight compile; do
     : > "$work/order.log"
@@ -198,7 +191,7 @@ for device in nanopi-r28s x86-64; do
     awk '{print $1}' "$work/order.log" > "$work/targets"
     expected=$'tools/compile\ntoolchain/compile\ntarget/compile'
     if [[ "$device" == nanopi-r28s ]]; then
-      expected+=$'\npackage/kernel/aic8800-sdio/compile\npackage/boot/uboot-nanopi-r28s-fallback/compile'
+      expected+=$'\npackage/kernel/aic8800-sdio/compile\npackage/boot/uboot-rockchip/compile'
     fi
     if [[ "$stage" == compile ]]; then expected+=$'\npackage/compile\npackage/index\ndiffconfig'; fi
     [[ $(cat "$work/targets") == "$expected" ]] || fail "$device $stage target order or isolation"

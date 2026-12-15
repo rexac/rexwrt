@@ -77,7 +77,13 @@ patch_wifi_source package/network/services/hostapd/files/hostapd.uc \
   'if (!req.args.up) {' \
   $'if (!req.args.up) {\n\tif (phy == "phy0" && config.bss[0].ifname == "phy0-ap0")\n\t\treturn 0;'
 
-bash "$script_dir/generate-packages.sh" "$sources" "$after"
+bash "$script_dir/generate-packages.sh" "$sources" "$after" "$root"
+for path in package/boot/uboot-rockchip package/boot/rkbin include/u-boot.mk include/trusted-firmware-a.mk; do
+  if [[ -e "$after/$path" && -e "$root/$path" ]]; then
+    mkdir -p "$before/$(dirname "$path")"
+    cp -Rp "$root/$path" "$before/$path"
+  fi
+done
 kernel=$(cat "$work/kernel/kernel-version")
 patch=target/linux/rockchip/patches-$kernel/999-rexwrt-r28s.patch
 mkdir -p "$after/$(dirname "$patch")"
@@ -85,7 +91,6 @@ cp "$work/kernel/999-rexwrt-r28s.patch" "$after/$patch"
 
 if grep -q '^define Device/friendlyarm_nanopi-r28s$' "$after/$image"; then
   # Preserve an upstream profile and its bootloader; add missing wireless packages.
-  rm -rf "$after/package/boot/uboot-nanopi-r28s-fallback"
   awk '
     /^define Device\/friendlyarm_nanopi-r28s$/ {active=1; count++}
     active && /^endef$/ {
@@ -101,16 +106,19 @@ else
   [[ -f "$sources/openwrt/$image" ]] || upstream_die 'Missing official R28S image profile'
   awk '
     /^define Device\/friendlyarm_nanopi-r28s$/ {active=1; count++}
-    active && /UBOOT_DEVICE_NAME/ {print "  UBOOT_DEVICE_NAME := nanopi-r28s-fallback"; next}
     active {print}
     active && /^endef$/ {active=0}
     END {if (count!=1 || active) exit 1}
   ' "$sources/openwrt/$image" >> "$after/$image" || upstream_die 'Cannot import official R28S profile'
   printf '\nTARGET_DEVICES += friendlyarm_nanopi-r28s\n' >> "$after/$image"
-  # The target's older U-Boot lacks R28S. Keep the isolated official U-Boot
-  # fallback instead of replacing shared bootloader packages for other boards.
-  sed '/^define Device\/friendlyarm_nanopi-r28s$/,/^endef$/s/^  DEVICE_PACKAGES :=/  DEVICE_PACKAGES := u-boot-nanopi-r28s-fallback kmod-aic8800-sdio kmod-r28s-bluetooth bluez-daemon bluez-utils wpad-basic-mbedtls/' \
-    "$after/$image" > "$work/image.mk"
+  awk '
+    /^define Device\/friendlyarm_nanopi-r28s$/ {active=1}
+    active && /^endef$/ {
+      print "  DEVICE_PACKAGES += kmod-aic8800-sdio kmod-r28s-bluetooth bluez-daemon bluez-utils wpad-basic-mbedtls"
+      active=0
+    }
+    {print}
+  ' "$after/$image" > "$work/image.mk"
   mv "$work/image.mk" "$after/$image"
 fi
 
@@ -158,7 +166,6 @@ mkdir -p "$state"
 cp "$sources/sources.json" "$sources/sources.tsv" "$work/kernel/kernel-release" "$state/"
 # Bundle discovered inputs for replay without resolving moving branches again.
 mkdir -p "$state/upstream"
-cp -R "$sources/boot" "$state/upstream/"
 if [[ -d "$sources/openwrt" ]]; then cp -R "$sources/openwrt" "$state/upstream/"; fi
 cp "$sources/sources.json" "$sources/sources.tsv" "$sources/hci_aic.c" "$sources/vendor-board.dts" "$state/upstream/"
 cp "$sources/vendor-soc.dtsi" "$state/upstream/"

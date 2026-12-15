@@ -156,8 +156,8 @@ compile_source() {
     # Individual package targets resolve their dependencies through OpenWrt.
     if [[ "$DEVICE" == nanopi-r28s ]]; then
       make package/kernel/aic8800-sdio/compile -j"$JOBS" V="${V:-}"
-      if [[ -f package/boot/uboot-nanopi-r28s-fallback/Makefile ]]; then
-        make package/boot/uboot-nanopi-r28s-fallback/compile -j"$JOBS" V="${V:-}"
+      if [[ -f package/boot/uboot-rockchip/Makefile ]]; then
+        make package/boot/uboot-rockchip/compile -j"$JOBS" V="${V:-}"
       fi
     fi
     if [[ "$scope" == full ]]; then

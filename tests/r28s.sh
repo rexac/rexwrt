@@ -42,7 +42,7 @@ KERNEL
 : > "$work/kernel/drivers/bluetooth/Kconfig"
 : > "$work/kernel/arch/arm64/boot/dts/rockchip/Makefile"
 sources=$work/sources
-mkdir -p "$sources/linux" "$sources/boot/files"
+mkdir -p "$sources/linux"
 cat > "$sources/linux/rk3528-nanopi-r28s.dts" <<'DTS'
 /dts-v1/;
 / {
@@ -93,10 +93,8 @@ cat > "$sources/vendor-board.dts" <<'DTS'
 DTS
 printf 'request_module("aic8800_fdrv_sdio");\nh4_recv_buf(hu->hdev, skb, data, count, pkts, n);\n' > "$sources/hci_aic.c"
 sha=1111111111111111111111111111111111111111
-jq -n --arg sha "$sha" '{boot:$sha,aic:$sha,boot_repo:"u-boot/u-boot",boot_config:"nanopi-zero2-rk3528",ddr:"rk3528_ddr_fixture.bin",bl31:"rk3528_bl31_fixture.elf"}' > "$sources/sources.json"
-printf 'u-boot/u-boot\tnext\t%s\n' "$sha" > "$sources/sources.tsv"
-printf 'firmware\000fixture\n' > "$sources/boot/files/rk3528_ddr_fixture.bin"
-printf 'firmware\000fixture\n' > "$sources/boot/files/rk3528_bl31_fixture.elf"
+jq -n --arg sha "$sha" '{aic:$sha,openwrt:$sha}' > "$sources/sources.json"
+printf 'openwrt/openwrt\tmain\t%s\n' "$sha" > "$sources/sources.tsv"
 export REXWRT_R28S_SOURCES=$sources
 for kernel in 6.99 7.11 7.12; do
   # Exercise both APIs and a changed declaration introduced by a target backport.
@@ -123,6 +121,12 @@ for kernel in 6.99 7.11 7.12; do
   official=$sources/openwrt
   mkdir -p "$official/target/linux/rockchip/image" "$official/target/linux/generic" \
     "$official/target/linux/rockchip/files/arch/arm64/boot/dts/rockchip"
+  mkdir -p "$official/package/boot/uboot-rockchip/patches" "$official/package/boot/rkbin" "$official/include"
+  printf 'PKG_VERSION:=fixture-official\ndefine U-Boot/nanopi-zero2-rk3528\n  BUILD_DEVICES:=friendlyarm_nanopi-r28s\nendef\n' > "$official/package/boot/uboot-rockchip/Makefile"
+  printf 'official board patch\n' > "$official/package/boot/uboot-rockchip/patches/board.patch"
+  printf 'official rkbin recipe\n' > "$official/package/boot/rkbin/Makefile"
+  printf 'official U-Boot helper\n' > "$official/include/u-boot.mk"
+  printf 'official firmware helper\n' > "$official/include/trusted-firmware-a.mk"
   cp "$tree/target/linux/rockchip/Makefile" "$official/target/linux/rockchip/Makefile"
   cp "$tree/target/linux/generic/kernel-$kernel" "$official/target/linux/generic/kernel-$kernel"
   cp "$sources/linux/"* "$official/target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/"
@@ -143,6 +147,8 @@ PROFILE
   printf 'define Device/rk3528\n  SOC := rk3528\n  KERNEL_LOADADDR := 0x03000000\nendef\n' > "$tree/target/linux/rockchip/image/armv8.mk"
   if [[ "$kernel" == 7.12 ]]; then
     printf 'define Device/friendlyarm_nanopi-r28s\n  UBOOT_DEVICE_NAME := upstream-r28s\nendef\n' >> "$tree/target/linux/rockchip/image/armv8.mk"
+    mkdir -p "$tree/package/boot/uboot-rockchip"
+    printf 'define U-Boot/upstream-r28s\n  BUILD_DEVICES:=friendlyarm_nanopi-r28s\nendef\n' > "$tree/package/boot/uboot-rockchip/Makefile"
     mkdir -p "$tree/target/linux/rockchip/files/arch/arm64/boot/dts/rockchip"
     cp "$official/target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/"* "$tree/target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/"
     printf '\n/* Native target board settings must survive. */\n' >> "$tree/target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/rk3528-nanopi-r28s.dts"
@@ -212,7 +218,7 @@ DTS
   "$project/rexwrt" adapt --device nanopi-r28s --source "$tree" > "$work/log"
   if [[ "$kernel" == 7.12 ]]; then
     grep -q 'UBOOT_DEVICE_NAME := upstream-r28s' "$tree/target/linux/rockchip/image/armv8.mk" || fail 'upstream boot selection changed'
-    [[ ! -d "$tree/package/boot/uboot-nanopi-r28s-fallback" ]] || fail 'redundant boot package generated'
+    grep -Fxq 'define U-Boot/upstream-r28s' "$tree/package/boot/uboot-rockchip/Makefile" || fail 'native boot package replaced'
   else
     # Evaluate the generated profile: setting SOC alone leaves FIT addresses empty.
     addresses=$(make --no-print-directory -s -f - PROFILE_FILE="$tree/target/linux/rockchip/image/armv8.mk" <<'MAKE'
@@ -224,9 +230,10 @@ inspect:
 MAKE
     )
     [[ "$addresses" == 'rk3528 0x03000000 0x03000000' ]] || fail "invalid FIT addresses: $addresses"
-    grep -q 'u-boot-nanopi-r28s-fallback' "$tree/target/linux/rockchip/image/armv8.mk" || fail 'boot package selection'
-    grep -q 'https://github.com/u-boot/u-boot.git' "$tree/package/boot/uboot-nanopi-r28s-fallback/Makefile" || fail 'official boot source'
-    cmp "$sources/boot/files/rk3528_ddr_fixture.bin" "$tree/package/boot/uboot-nanopi-r28s-fallback/files/rk3528_ddr_fixture.bin" || fail 'binary firmware damaged'
+    grep -q 'UBOOT_DEVICE_NAME := nanopi-zero2-rk3528' "$tree/target/linux/rockchip/image/armv8.mk" || fail 'official boot selection changed'
+    for path in package/boot/uboot-rockchip/Makefile package/boot/uboot-rockchip/patches/board.patch package/boot/rkbin/Makefile include/u-boot.mk include/trusted-firmware-a.mk; do
+      cmp "$official/$path" "$tree/$path" || fail "official boot content changed: $path"
+    done
   fi
   grep -q 'request_module("aic8800_fdrv")' "$tree/target/linux/rockchip/patches-$kernel/999-rexwrt-r28s.patch" || fail 'Bluetooth module linkage'
   if [[ "$kernel" == 7.12 ]]; then
@@ -245,7 +252,7 @@ MAKE
   version=$(make --no-print-directory -s -f "$work/version.mk" TOPDIR="$tree" inspect)
   [[ "$version" == "$((7*65536+12*256+1))" ]] || fail "wireless metadata version: $version"
   # APK requires a numeric version prefix; retain the exact Git revision after ~.
-  for recipe in "$tree/package/kernel/aic8800-sdio/Makefile" "$tree/package/boot/uboot-nanopi-r28s-fallback/Makefile"; do
+  for recipe in "$tree/package/kernel/aic8800-sdio/Makefile"; do
     [[ -f "$recipe" ]] || continue
     package_version=$(sed -n 's/^PKG_VERSION:=//p' "$recipe")
     source_version=$(sed -n 's/^PKG_SOURCE_VERSION:=//p' "$recipe")
@@ -256,7 +263,7 @@ MAKE
   "$project/rexwrt" adapt --device nanopi-r28s --source "$tree" > "$work/log"
   manifest "$tree" > "$work/after"
   cmp "$work/before" "$work/after" || fail 'repeat modified checkout'
-  printf 'PASS: R28S Linux %s failure isolation, dry run, binary firmware and idempotence\n' "$kernel"
+  printf 'PASS: R28S Linux %s failure isolation, dry run, official boot import/preservation and idempotence\n' "$kernel"
 done
 
 # A wireless API guard must change without changing a nested timer or VFS guard.

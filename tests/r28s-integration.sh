@@ -23,8 +23,10 @@ for channel in stable snapshot; do
   mkdir -p "$tree"
   tar -xzf "$archive" -C "$tree" --strip-components=1 \
     "$prefix/target/linux/rockchip" "$prefix/target/linux/generic" "$prefix/include" \
-    "$prefix/package/boot/uboot-rockchip" "$prefix/package/kernel/mac80211/Makefile" \
+    "$prefix/package/boot/uboot-rockchip" "$prefix/package/boot/rkbin" "$prefix/package/kernel/mac80211/Makefile" \
     "$prefix/package/network/config/wifi-scripts" "$prefix/package/network/services/hostapd/files"
+  native=0
+  if grep -q '^define Device/friendlyarm_nanopi-r28s$' "$tree/target/linux/rockchip/image/armv8.mk"; then native=1; fi
   manifest "$tree" > "$work/before"
   manifest "$tree/package/boot/uboot-rockchip" > "$work/boot-before"
   "$project/rexwrt" adapt --device nanopi-r28s --source "$tree" --dry-run
@@ -32,7 +34,19 @@ for channel in stable snapshot; do
   cmp "$work/before" "$work/after"
   "$project/rexwrt" adapt --device nanopi-r28s --source "$tree"
   manifest "$tree/package/boot/uboot-rockchip" > "$work/boot-after"
-  cmp "$work/boot-before" "$work/boot-after"
+  if (( native )); then
+    cmp "$work/boot-before" "$work/boot-after"
+  else
+    manifest "$REXWRT_R28S_SOURCES/openwrt/package/boot/uboot-rockchip" > "$work/boot-official"
+    cmp "$work/boot-official" "$work/boot-after"
+    for path in package/boot/rkbin include/u-boot.mk include/trusted-firmware-a.mk; do
+      if [[ -d "$tree/$path" ]]; then
+        diff -r "$REXWRT_R28S_SOURCES/openwrt/$path" "$tree/$path"
+      else
+        cmp "$REXWRT_R28S_SOURCES/openwrt/$path" "$tree/$path"
+      fi
+    done
+  fi
   kernel=$(sed -n 's/^KERNEL_PATCHVER:=//p' "$tree/target/linux/rockchip/Makefile")
   [[ -s "$tree/target/linux/rockchip/patches-$kernel/999-rexwrt-r28s.patch" ]]
   [[ -s "$tree/.rexwrt/r28s/sources.json" ]]
@@ -40,5 +54,5 @@ for channel in stable snapshot; do
   "$project/rexwrt" adapt --device nanopi-r28s --source "$tree"
   manifest "$tree" > "$work/after"
   cmp "$work/before" "$work/after"
-  printf 'PASS: %s dynamic adaptation (Linux %s), dry run, boot isolation and idempotence\n' "$channel" "$kernel"
+  printf 'PASS: %s dynamic adaptation (Linux %s), dry run, native boot preservation or exact official boot import and idempotence\n' "$channel" "$kernel"
 done

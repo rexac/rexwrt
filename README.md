@@ -53,9 +53,8 @@ conflict and leaves the existing policy intact.
 
 Stable and snapshot preserve native OpenWrt R28S support where present.
 Missing board support is generated from official OpenWrt main for the selected kernel;
-older targets use an isolated official U-Boot fallback.
-Each fresh build resolves current OpenWrt, U-Boot, Armbian and Radxa branches;
-U-Boot prefers official `main`, then official `next` when R28S support is missing.
+older targets import OpenWrt main’s U-Boot recipe, patches, rkbin and matching build helpers.
+Each fresh build resolves current OpenWrt, Armbian and Radxa branches.
 Wireless integration follows Armbian's AIC8800D80 SDIO/UART setup.
 Vendor low CPU frequencies are added only when absent, with conservative voltages.
 Resolved R28S revisions are saved with the build output.
