@@ -69,8 +69,8 @@ default Wi-Fi password `rexwrt-r28s` (WPA2-PSK), then open `192.168.5.1`.
 Change the default Wi-Fi password after setup.
 The board's wired LAN/WAN assignments are retained. Fresh installations do
 not create a door intercom bridge or change the global firewall policy. Install
-the standalone Michoi plugin separately if the device is dedicated to intercom
-use. On first install on an R28S, Michoi takes over both Ethernet ports from
+the standalone DoorMix plugin separately if the device is dedicated to intercom
+use. On first install on an R28S, DoorMix takes over both Ethernet ports from
 wired LAN/WAN.
 For a live installation, use management Wi-Fi or another independent path;
 any wired management session or uplink through those ports will be lost.

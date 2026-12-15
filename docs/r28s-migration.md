@@ -77,7 +77,7 @@ generic management AP. The firmware does not create the intercom bridge
 or set door-specific firewall defaults. Existing intercom installations
 are preserved when settings are restored; the independent LAN initialization
 marker identifies newer settings without relying on an intercom interface.
-Restored configurations with the Michoi interface are also preserved.
+Restored configurations with the DoorMix interface are also preserved.
 
 Source revisions, the exact kernel release, input hashes and a replay bundle are
 saved under `OPENWRT/.rexwrt/r28s/`. Revisions are copied to the build output
