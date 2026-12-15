@@ -9,10 +9,9 @@ uci set network.rexwrt_local_ipv4.lookup=main
 uci set network.rexwrt_local_ipv4.suppress_prefixlength=0
 uci commit network
 
-# Keep restored R28S network settings, including current and legacy intercom profiles.
+# Keep restored R28S network settings and current intercom profiles.
 if [ "$(uci -q get network.lan.rexwrt_r28s_initialized)" = 1 ] ||
-   [ "$(uci -q get network.michoi)" = interface ] ||
-   [ "$(uci -q get network.doorlink)" = interface ]; then
+   [ "$(uci -q get network.michoi)" = interface ]; then
   exit 0
 fi
 

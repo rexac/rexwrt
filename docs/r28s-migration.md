@@ -63,7 +63,7 @@ also covers the R28S wireless uplink. The relay setting is specific to this
 upstream topology; routed prefix delegation requires LAN RA/DHCPv6 server
 mode instead. Restored network settings are preserved.
 
-Hardware validation on November 21, 2026 confirmed that DOORLINK, the REX
+Hardware validation on November 21, 2026 confirmed that the management AP, the REX
 station, LAN client IPv6 and Tailscale IPv6 recovered after a reboot. IPv6
 became available after the upstream router advertisement arrived.
 
@@ -77,8 +77,7 @@ generic management AP. The firmware does not create the intercom bridge
 or set door-specific firewall defaults. Existing intercom installations
 are preserved when settings are restored; the independent LAN initialization
 marker identifies newer settings without relying on an intercom interface.
-Restored configurations with either the Michoi interface or its legacy
-Doorlink predecessor are also preserved.
+Restored configurations with the Michoi interface are also preserved.
 
 Source revisions, the exact kernel release, input hashes and a replay bundle are
 saved under `OPENWRT/.rexwrt/r28s/`. Revisions are copied to the build output
