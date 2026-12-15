@@ -98,51 +98,59 @@ if grep -q '^define Device/friendlyarm_nanopi-r28s$' "$after/$image"; then
   mv "$work/image.mk" "$after/$image"
 else
   grep -q '^define Device/rk3528$' "$after/$image" || upstream_die 'Missing upstream RK3528 image template'
-  cat >> "$after/$image" <<'PROFILE'
-
-define Device/friendlyarm_nanopi-r28s
-  $(Device/rk3528)
-  DEVICE_VENDOR := FriendlyElec
-  DEVICE_MODEL := NanoPi R28S
-  DEVICE_DTS := rk3528-nanopi-r28s
-  UBOOT_DEVICE_NAME := nanopi-r28s-fallback
-  DEVICE_PACKAGES := u-boot-nanopi-r28s-fallback kmod-r8169 kmod-gpio-button-hotplug \
-	  kmod-aic8800-sdio kmod-r28s-bluetooth bluez-daemon bluez-utils wpad-basic-mbedtls
-endef
-TARGET_DEVICES += friendlyarm_nanopi-r28s
-PROFILE
-fi
-
-# Add cases by function boundaries rather than a neighboring board or line number.
-awk '
-  {lines[NR]=$0}
-  /^rockchip_setup_interfaces\(\)/ {mode="interfaces"}
-  /^rockchip_setup_macs\(\)/ {mode="macs"}
-  /case "\$board" in/ {start[mode]=NR}
-  /friendlyarm,nanopi-r28s/ {present[mode]=1}
-  END {
-    if (!start["interfaces"] || !start["macs"]) exit 1
-    for(i=1;i<=NR;i++) {
-      print lines[i]
-      if(i==start["interfaces"] && !present["interfaces"])
-        print "\tfriendlyarm,nanopi-r28s)\n\t\tucidef_set_interfaces_lan_wan '\''eth1'\'' '\''eth0'\''\n\t\t;;"
-      if(i==start["macs"] && !present["macs"])
-        print "\tfriendlyarm,nanopi-r28s)\n\t\twan_mac=$(macaddr_generate_from_mmc_cid mmcblk*)\n\t\tlan_mac=$(macaddr_add \"$wan_mac\" 1)\n\t\t;;"
-    }
-  }
-' "$after/$boarddir/02_network" > "$work/network" || upstream_die 'Unrecognized Rockchip network setup'
-mv "$work/network" "$after/$boarddir/02_network"
-if ! grep -q 'friendlyarm,nanopi-r28s' "$after/$boarddir/01_leds"; then
+  [[ -f "$sources/openwrt/$image" ]] || upstream_die 'Missing official R28S image profile'
   awk '
-    {print}
-    /^case \$board in$/ {
-      print "friendlyarm,nanopi-r28s)\n\tucidef_set_led_netdev \"wan\" \"WAN\" \"green:wan\" \"eth0\"\n\tucidef_set_led_netdev \"lan\" \"LAN\" \"green:lan\" \"eth1\"\n\t;;"
-      count++
-    }
-    END {if(count!=1) exit 1}
-  ' "$after/$boarddir/01_leds" > "$work/leds" || upstream_die 'Unrecognized Rockchip LED setup'
-  mv "$work/leds" "$after/$boarddir/01_leds"
+    /^define Device\/friendlyarm_nanopi-r28s$/ {active=1; count++}
+    active && /UBOOT_DEVICE_NAME/ {print "  UBOOT_DEVICE_NAME := nanopi-r28s-fallback"; next}
+    active {print}
+    active && /^endef$/ {active=0}
+    END {if (count!=1 || active) exit 1}
+  ' "$sources/openwrt/$image" >> "$after/$image" || upstream_die 'Cannot import official R28S profile'
+  printf '\nTARGET_DEVICES += friendlyarm_nanopi-r28s\n' >> "$after/$image"
+  # The target's older U-Boot lacks R28S. Keep the isolated official U-Boot
+  # fallback instead of replacing shared bootloader packages for other boards.
+  sed '/^define Device\/friendlyarm_nanopi-r28s$/,/^endef$/s/^  DEVICE_PACKAGES :=/  DEVICE_PACKAGES := u-boot-nanopi-r28s-fallback kmod-aic8800-sdio kmod-r28s-bluetooth bluez-daemon bluez-utils wpad-basic-mbedtls/' \
+    "$after/$image" > "$work/image.mk"
+  mv "$work/image.mk" "$after/$image"
 fi
+
+# Import official case bodies only when the target lacks this board. Preserve
+# native cases and unrelated boards rather than replacing entire base files.
+import_board_case() {
+  local file=$1 function=$2 rules=$work/board-case
+  [[ -f "$root/$file" ]] || return 0
+  mkdir -p "$before/$(dirname "$file")" "$after/$(dirname "$file")"
+  [[ -f "$before/$file" ]] || cp "$root/$file" "$before/$file"
+  [[ -f "$after/$file" ]] || cp "$root/$file" "$after/$file"
+  if awk -v scope="$function" '
+    /^[a-z_]+\(\)/ {current=$0; sub(/\(\).*/, "", current)}
+    (scope=="" || current==scope) && /friendlyarm,nanopi-r28s/ {found=1}
+    END {exit !found}
+  ' "$after/$file"; then return 0; fi
+  [[ -f "$sources/openwrt/$file" ]] || upstream_die "Missing official board setup: $file"
+  awk -v scope="$function" '
+    /^[a-z_]+\(\)/ {current=$0; sub(/\(\).*/, "", current)}
+    (scope=="" || current==scope) && /friendlyarm,nanopi-r28s/ {active=1; count++}
+    active && /;;/ {print; active=0}
+    active && !/\|\\[[:space:]]*$/ && !/\)[[:space:]]*$/ {print}
+    END {if (count!=1 || active) exit 1}
+  ' "$sources/openwrt/$file" > "$rules" || upstream_die "Cannot extract official R28S case: $file:$function"
+  awk -v scope="$function" -v rules="$rules" '
+    /^[a-z_]+\(\)/ {current=$0; sub(/\(\).*/, "", current)}
+    {print}
+    (scope=="" || current==scope) && /^[[:space:]]*case .* in$/ {
+      print "\tfriendlyarm,nanopi-r28s)"
+      while ((getline line < rules)>0) print line
+      close(rules); count++
+    }
+    END {if (count!=1) exit 1}
+  ' "$after/$file" > "$work/board-file" || upstream_die "Cannot extend board setup: $file:$function"
+  mv "$work/board-file" "$after/$file"
+}
+import_board_case "$boarddir/02_network" rockchip_setup_interfaces
+import_board_case "$boarddir/02_network" rockchip_setup_macs
+import_board_case "$boarddir/01_leds" ''
+import_board_case target/linux/rockchip/armv8/base-files/etc/hotplug.d/net/40-net-smp-affinity ''
 sh -n "$after/$boarddir/01_leds"
 sh -n "$after/$boarddir/02_network"
 state=$after/.rexwrt/r28s
@@ -150,7 +158,8 @@ mkdir -p "$state"
 cp "$sources/sources.json" "$sources/sources.tsv" "$work/kernel/kernel-release" "$state/"
 # Bundle discovered inputs for replay without resolving moving branches again.
 mkdir -p "$state/upstream"
-cp -R "$sources/boot" "$sources/linux" "$state/upstream/"
+cp -R "$sources/boot" "$state/upstream/"
+if [[ -d "$sources/openwrt" ]]; then cp -R "$sources/openwrt" "$state/upstream/"; fi
 cp "$sources/sources.json" "$sources/sources.tsv" "$sources/hci_aic.c" "$sources/vendor-board.dts" "$state/upstream/"
 cp "$sources/vendor-soc.dtsi" "$state/upstream/"
 if command -v sha256sum >/dev/null 2>&1; then digest=(sha256sum); else digest=(shasum -a 256); fi

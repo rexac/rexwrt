@@ -8,7 +8,6 @@ mkdir -p "$work"
 export UPSTREAM_MANIFEST=$work/sources.tsv
 : > "$UPSTREAM_MANIFEST"
 armbian=$(upstream_head armbian/build main "$work/armbian-head.json")
-linux=$(upstream_head torvalds/linux master "$work/linux-head.json")
 aic=$(upstream_head radxa-pkg/aic8800 main "$work/aic-head.json")
 get_armbian() { upstream_required_file armbian/build "$armbian" "$1" "$work/armbian/$1"; }
 board=config/boards/nanopi-r28s.csc
@@ -24,9 +23,6 @@ upstream_required_file armbian/linux-rockchip "$vendorsha" drivers/bluetooth/hci
 upstream_required_file armbian/linux-rockchip "$vendorsha" arch/arm64/boot/dts/rockchip/rk3528.dtsi "$work/vendor-soc.dtsi"
 fdt=$(upstream_setting "$work/armbian/$board" BOOT_FDT_FILE)
 upstream_required_file armbian/linux-rockchip "$vendorsha" "arch/arm64/boot/dts/${fdt%.dtb}.dts" "$work/vendor-board.dts"
-for name in rk3528-nanopi-r28s.dts rk3528-nanopi.dtsi; do
-  upstream_required_file torvalds/linux "$linux" "arch/arm64/boot/dts/rockchip/$name" "$work/linux/$name"
-done
 # Prefer main; use the official integration branch only while main lacks R28S.
 bootbranch=main
 boot=$(upstream_head u-boot/u-boot "$bootbranch" "$work/boot-main-head.json")
@@ -41,6 +37,14 @@ upstream_required_file u-boot/u-boot "$boot" "configs/${bootconfig}_defconfig" "
 grep -q 'rk3528-nanopi-r28s' "$work/boot/files/defconfig" || upstream_die 'Official U-Boot configuration no longer includes R28S'
 # Follow the firmware names used by OpenWrt's current official RK3528 package.
 openwrt=$(upstream_head openwrt/openwrt main "$work/openwrt-head.json")
+# Keep an immutable official source bundle for stable backports and offline replay.
+curl -fLSs --retry 3 --connect-timeout 20 --max-time 180 \
+  "https://codeload.github.com/openwrt/openwrt/tar.gz/$openwrt" -o "$work/openwrt.tar.gz"
+mkdir -p "$work/openwrt"
+tar -xzf "$work/openwrt.tar.gz" -C "$work/openwrt" --strip-components=1 \
+  "openwrt-$openwrt/target/linux/rockchip" "openwrt-$openwrt/target/linux/generic" \
+  "openwrt-$openwrt/include"
+rm "$work/openwrt.tar.gz"
 upstream_required_file openwrt/openwrt "$openwrt" package/boot/uboot-rockchip/Makefile "$work/openwrt-uboot.mk"
 awk '/^define U-Boot\/rk3528\/Default$/ {active=1; next} active && /^endef$/ {exit} active {print}' "$work/openwrt-uboot.mk" > "$work/rk3528-boot.mk"
 ddr=$(sed -nE 's/^[[:space:]]*TPL[[:space:]]*:=[[:space:]]*([^[:space:]]+).*$/\1/p' "$work/rk3528-boot.mk")
@@ -52,9 +56,9 @@ rkbin=$(sed -n 's/^PKG_SOURCE_VERSION:=//p' "$work/openwrt-rkbin.mk")
 [[ "$rkbin" =~ ^[0-9a-f]{40}$ ]] || upstream_die 'Cannot discover the OpenWrt-selected rkbin revision'
 printf 'rockchip-linux/rkbin\topenwrt-selected\t%s\n' "$rkbin" >> "$UPSTREAM_MANIFEST"
 for name in "$ddr" "$bl31"; do upstream_required_file rockchip-linux/rkbin "$rkbin" "bin/rk35/$name" "$work/boot/files/$name"; done
-jq -n --arg armbian "$armbian" --arg linux "$linux" --arg aic "$aic" \
+jq -n --arg armbian "$armbian" --arg aic "$aic" \
   --arg boot "$boot" --arg bootbranch "$bootbranch" --arg bootconfig "$bootconfig" \
   --arg vendor "$vendorsha" --arg vendorbranch "$vendorbranch" --arg rkbin "$rkbin" \
   --arg ddr "$ddr" --arg bl31 "$bl31" --arg openwrt "$openwrt" \
-  '{armbian:$armbian,linux:$linux,aic:$aic,aic_repo:"radxa-pkg/aic8800",aic_branch:"main",boot:$boot,boot_repo:"u-boot/u-boot",boot_branch:$bootbranch,boot_config:$bootconfig,vendor:$vendor,vendor_repo:"armbian/linux-rockchip",vendor_branch:$vendorbranch,rkbin:$rkbin,ddr:$ddr,bl31:$bl31,openwrt:$openwrt}' > "$work/sources.json"
+  '{armbian:$armbian,aic:$aic,aic_repo:"radxa-pkg/aic8800",aic_branch:"main",boot:$boot,boot_repo:"u-boot/u-boot",boot_branch:$bootbranch,boot_config:$bootconfig,vendor:$vendor,vendor_repo:"armbian/linux-rockchip",vendor_branch:$vendorbranch,rkbin:$rkbin,ddr:$ddr,bl31:$bl31,openwrt:$openwrt}' > "$work/sources.json"
 printf 'Discovered R28S sources; official U-Boot branch: %s\n' "$bootbranch"

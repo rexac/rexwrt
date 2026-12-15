@@ -55,7 +55,7 @@ cat > "$sources/linux/rk3528-nanopi-r28s.dts" <<'DTS'
 &leds {
 };
 DTS
-: > "$sources/linux/rk3528-nanopi.dtsi"
+printf '/* Official shared DTS fixture. */\n' > "$sources/linux/rk3528-nanopi.dtsi"
 cat > "$work/kernel/arch/arm64/boot/dts/rockchip/rk3528.dtsi" <<'DTS'
 / {
 	cpu_opp_table: opp-table-cpu {
@@ -119,6 +119,23 @@ for kernel in 6.99 7.11 7.12; do
   : > "$tree/include/toplevel.mk"
   printf 'KERNEL_PATCHVER:=%s\n' "$kernel" > "$tree/target/linux/rockchip/Makefile"
   printf 'LINUX_VERSION-%s = .7\n' "$kernel" > "$tree/target/linux/generic/kernel-$kernel"
+  # The stable import must use official OpenWrt DTS/profile content, not Linux HEAD.
+  official=$sources/openwrt
+  mkdir -p "$official/target/linux/rockchip/image" "$official/target/linux/generic" \
+    "$official/target/linux/rockchip/files/arch/arm64/boot/dts/rockchip"
+  cp "$tree/target/linux/rockchip/Makefile" "$official/target/linux/rockchip/Makefile"
+  cp "$tree/target/linux/generic/kernel-$kernel" "$official/target/linux/generic/kernel-$kernel"
+  cp "$sources/linux/"* "$official/target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/"
+  printf '\n/* Official OpenWrt board settings must survive. */\n' >> "$official/target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/rk3528-nanopi-r28s.dts"
+  cat > "$official/target/linux/rockchip/image/armv8.mk" <<'PROFILE'
+define Device/friendlyarm_nanopi-r28s
+  $(Device/rk3528)
+  DEVICE_VENDOR := FriendlyARM
+  DEVICE_MODEL := NanoPi R28S
+  UBOOT_DEVICE_NAME := nanopi-zero2-rk3528
+  DEVICE_PACKAGES := kmod-button-hotplug kmod-input-adc-keys kmod-r8169
+endef
+PROFILE
   printf 'PKG_VERSION:=7.12.1\n' > "$tree/package/kernel/mac80211/Makefile"
   if [[ "$kernel" == 7.11 ]]; then
     printf 'PKG_SOURCE_VERSION:=7.12.1\nPKG_VERSION:=$(subst -,_,$(PKG_SOURCE_VERSION))\n' > "$tree/package/kernel/mac80211/Makefile"
@@ -126,6 +143,9 @@ for kernel in 6.99 7.11 7.12; do
   printf 'define Device/rk3528\n  SOC := rk3528\n  KERNEL_LOADADDR := 0x03000000\nendef\n' > "$tree/target/linux/rockchip/image/armv8.mk"
   if [[ "$kernel" == 7.12 ]]; then
     printf 'define Device/friendlyarm_nanopi-r28s\n  UBOOT_DEVICE_NAME := upstream-r28s\nendef\n' >> "$tree/target/linux/rockchip/image/armv8.mk"
+    mkdir -p "$tree/target/linux/rockchip/files/arch/arm64/boot/dts/rockchip"
+    cp "$official/target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/"* "$tree/target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/"
+    printf '\n/* Native target board settings must survive. */\n' >> "$tree/target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/rk3528-nanopi-r28s.dts"
   fi
   cat > "$boarddir/02_network" <<'NETWORK'
 rockchip_setup_interfaces()
@@ -142,6 +162,9 @@ rockchip_setup_macs()
 }
 NETWORK
   printf 'case $board in\n*) ;;\nesac\n' > "$boarddir/01_leds"
+  mkdir -p "$official/target/linux/rockchip/armv8/base-files/etc/board.d"
+  sed 's/ \*) ;;/ friendlyarm,nanopi-r28s)\n  ucidef_set_interfaces_lan_wan '\''eth1'\'' '\''eth0'\''\n  ;;/' "$boarddir/02_network" > "$official/target/linux/rockchip/armv8/base-files/etc/board.d/02_network"
+  printf 'case $board in\nfriendlyarm,nanopi-r28s)\n ucidef_set_led_netdev "lan" "LAN" "green:lan" "eth1"\n ;;\nesac\n' > "$official/target/linux/rockchip/armv8/base-files/etc/board.d/01_leds"
   manifest "$tree" > "$work/before"
   if R28S_MISSING_KERNEL=1 "$project/rexwrt" adapt --device nanopi-r28s --source "$tree" > "$work/error" 2>&1; then fail 'missing kernel accepted'; fi
   manifest "$tree" > "$work/after"
@@ -169,6 +192,23 @@ NETWORK
   "$project/rexwrt" adapt --device nanopi-r28s --source "$tree" --dry-run > "$work/log"
   manifest "$tree" > "$work/after"
   cmp "$work/before" "$work/after" || fail 'dry run modified checkout'
+  if [[ "$kernel" == 7.12 ]]; then
+    native_dts=$tree/target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/rk3528-nanopi-r28s.dts
+    cp "$native_dts" "$work/native.dts"
+    cat >> "$native_dts" <<'DTS'
+&cpu_opp_table {
+	opp-408000000 {
+		opp-hz = /bits/ 64 <408000000>;
+		opp-microvolt = <850000 850000 1100000>;
+		clock-latency-ns = <40000>;
+	};
+};
+DTS
+    bash "$project/devices/nanopi-r28s/generate-kernel.sh" "$tree" "$sources" "$work/native-low" > "$work/log"
+    if grep -Eq '^\+[[:space:]]*opp-408000000' "$work/native-low/999-rexwrt-r28s.patch"; then fail 'native low OPP duplicated'; fi
+    if grep -Eq '^[-+][[:space:]]*opp-microvolt = <850000' "$work/native-low/999-rexwrt-r28s.patch"; then fail 'native OPP voltage changed'; fi
+    mv "$work/native.dts" "$native_dts"
+  fi
   "$project/rexwrt" adapt --device nanopi-r28s --source "$tree" > "$work/log"
   if [[ "$kernel" == 7.12 ]]; then
     grep -q 'UBOOT_DEVICE_NAME := upstream-r28s' "$tree/target/linux/rockchip/image/armv8.mk" || fail 'upstream boot selection changed'
@@ -189,6 +229,11 @@ MAKE
     cmp "$sources/boot/files/rk3528_ddr_fixture.bin" "$tree/package/boot/uboot-nanopi-r28s-fallback/files/rk3528_ddr_fixture.bin" || fail 'binary firmware damaged'
   fi
   grep -q 'request_module("aic8800_fdrv")' "$tree/target/linux/rockchip/patches-$kernel/999-rexwrt-r28s.patch" || fail 'Bluetooth module linkage'
+  if [[ "$kernel" == 7.12 ]]; then
+    ! grep -q '^[-+]\/\* Native target' "$tree/target/linux/rockchip/patches-$kernel/999-rexwrt-r28s.patch" || fail 'native DTS overwritten'
+  else
+    grep -q '^+/\* Official OpenWrt board settings' "$tree/target/linux/rockchip/patches-$kernel/999-rexwrt-r28s.patch" || fail 'official DTS not imported'
+  fi
   grep -q 'opp-408000000' "$tree/target/linux/rockchip/patches-$kernel/999-rexwrt-r28s.patch" || fail 'missing vendor low OPP'
   grep -q 'opp-microvolt = <900000 900000 1100000>' "$tree/target/linux/rockchip/patches-$kernel/999-rexwrt-r28s.patch" || fail 'missing cold-safe conservative OPP voltage'
   grep -F "h4_recv_buf($h4_arg, skb" "$tree/target/linux/rockchip/patches-$kernel/999-rexwrt-r28s.patch" >/dev/null || fail 'Bluetooth H4 receive API'

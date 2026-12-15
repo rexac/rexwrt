@@ -21,6 +21,9 @@ mkdir -p "$before" "$after" "$output"
 dts=arch/arm64/boot/dts/rockchip
 files=("$dts/Makefile" "$dts/rk3528.dtsi" "$dts/rk3528-nanopi.dtsi" "$dts/rk3528-nanopi-r28s.dts"
   drivers/bluetooth/hci_uart.h drivers/bluetooth/hci_ldisc.c drivers/bluetooth/Makefile drivers/bluetooth/Kconfig)
+if [[ ${REXWRT_BASE_ONLY:-0} == 1 ]]; then
+  files=("$dts/Makefile" "$dts/rk3528.dtsi" "$dts/rk3528-nanopi.dtsi" "$dts/rk3528-nanopi-r28s.dts")
+fi
 for file in "${files[@]}"; do
   if ! upstream_file gregkh/linux "v$release" "$file" "$before/$file"; then
     [[ "$file" == "$dts/"*.dts* ]] || upstream_die "Target kernel file missing: $file"
@@ -44,9 +47,20 @@ for queue in "$root/target/linux/generic/backport-$kernel" "$root/target/linux/g
     git -C "$before" apply --whitespace=nowarn "${args[@]}" "$patch" || upstream_die "Cannot reconstruct target kernel context from $patch"
   done < <(find "$queue" -maxdepth 1 -type f -name '*.patch' | LC_ALL=C sort)
 done
+if [[ ${REXWRT_BASE_ONLY:-0} == 1 ]]; then
+  cp -R "$before/." "$output/"
+  exit 0
+fi
 cp -R "$before/." "$after/"
-cp "$sources/linux/rk3528-nanopi.dtsi" "$after/$dts/"
-cp "$sources/linux/rk3528-nanopi-r28s.dts" "$after/$dts/"
+# Preserve native device trees, including OpenWrt's LED and reset semantics.
+if [[ ! -s "$before/$dts/rk3528-nanopi-r28s.dts" ]]; then
+  [[ -d "$sources/openwrt" ]] || upstream_die 'Missing official OpenWrt source bundle'
+  REXWRT_BASE_ONLY=1 bash "$0" "$sources/openwrt" "$sources" "$work/official"
+  for name in rk3528-nanopi.dtsi rk3528-nanopi-r28s.dts; do
+    [[ -s "$work/official/$dts/$name" ]] || upstream_die "Official OpenWrt lacks $name"
+    cp "$work/official/$dts/$name" "$after/$dts/"
+  done
+fi
 # Read only CPU OPP nodes; vendor voltage-bin logic is not available in cpufreq-dt.
 # Keep the mainline voltage floor rather than importing an unselected vendor bin.
 read_cpu_opps() {
@@ -92,14 +106,23 @@ cold_voltage=$(awk '
 ' "$sources/vendor-soc.dtsi") || upstream_die 'Unknown vendor cold-temperature voltage floor'
 if (( cold_voltage > voltage )); then voltage=$cold_voltage; minimum=$cold_voltage; fi
 (( voltage <= maximum )) || upstream_die 'Vendor cold-temperature voltage exceeds the target envelope'
+cp "$work/target-opps" "$work/existing-opps"
+awk '
+  /^&cpu_opp_table[[:space:]]*\{/ {active=1}
+  active && /opp-hz = \/bits\/ 64 <[0-9]+>;/ {
+    sub(/^.*</, ""); sub(/>.*/, ""); print
+  }
+  active && /^};/ {active=0}
+' "$after/$dts/rk3528-nanopi.dtsi" "$after/$dts/rk3528-nanopi-r28s.dts" >> "$work/existing-opps"
 awk -v floor="$floor" -v voltage="$voltage" -v minimum="$minimum" -v maximum="$maximum" '
-  $1 < floor {
+  NR==FNR {existing[$1]=1; next}
+  $1 < floor && !existing[$1] {
     if ($6 > voltage || maximum > $4 || minimum < $3) exit 1
     printf "\topp-%.0f {\n\t\topp-hz = /bits/ 64 <%.0f>;\n", $1,$1
     printf "\t\topp-microvolt = <%d %d %d>;\n", voltage,minimum,maximum
     printf "\t\tclock-latency-ns = <%d>;\n\t};\n", $5
   }
-' "$work/vendor-opps" > "$work/low-opps" || upstream_die 'Vendor low OPP voltage requirements exceed the target voltage envelope'
+' "$work/existing-opps" "$work/vendor-opps" > "$work/low-opps" || upstream_die 'Vendor low OPP voltage requirements exceed the target voltage envelope'
 if [[ -s "$work/low-opps" ]]; then
   printf '\n/* Vendor low frequencies with the mainline voltage floor. */\n&cpu_opp_table {\n' >> "$after/$dts/rk3528-nanopi-r28s.dts"
   cat "$work/low-opps" >> "$after/$dts/rk3528-nanopi-r28s.dts"
@@ -115,36 +138,7 @@ awk '
   END { if (!found || active) exit 1 }
 ' "$sources/vendor-board.dts" > "$work/bluetooth.node" || upstream_die 'Cannot extract the Armbian UART Bluetooth node'
 grep -q 'cvte,aic8800-bt' "$work/bluetooth.node" || upstream_die 'Armbian Bluetooth binding changed'
-for required in 'gpio-keys {' 'button-user {' '&leds {'; do
-  grep -F "$required" "$after/$dts/rk3528-nanopi-r28s.dts" >/dev/null || upstream_die "Upstream board layout changed: $required"
-done
-cat >> "$after/$dts/rk3528-nanopi-r28s.dts" <<'DTS'
-
-/* OpenWrt status indicators and reset semantics. */
-/ {
-	aliases {
-		led-boot = &rexwrt_sys_led;
-		led-failsafe = &rexwrt_sys_led;
-		led-running = &rexwrt_sys_led;
-		led-upgrade = &rexwrt_sys_led;
-	};
-	gpio-keys {
-		button-user {
-			linux,code = <KEY_RESTART>;
-		};
-	};
-};
-
-&leds {
-	rexwrt_sys_led: led-0 {
-		default-state = "off";
-		function = LED_FUNCTION_STATUS;
-		linux,default-trigger = "none";
-	};
-};
-
-&uart2 {
-DTS
+printf '\n&uart2 {\n' >> "$after/$dts/rk3528-nanopi-r28s.dts"
 cat "$work/bluetooth.node" >> "$after/$dts/rk3528-nanopi-r28s.dts"
 printf '};\n' >> "$after/$dts/rk3528-nanopi-r28s.dts"
 
