@@ -353,6 +353,80 @@ grep -q '#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 16, 0)' "$work/guards.out" 
 grep -q '#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)' "$work/guards.out" || fail 'preceding wireless statement crossed preprocessor boundary'
 printf 'PASS: wireless and core-kernel version guards remain independent\n'
 
+# The same advertised wireless version can expose either key callback API.
+# Exercise the actual Make configure recipe and type-check its chosen branches.
+awk '/^define Build\/Configure$/ { active=1 } active { print } active && /^endef$/ { exit }' \
+  "$project/devices/nanopi-r28s/templates/wireless.mk" > "$work/key-configure.mk"
+cat >> "$work/key-configure.mk" <<'MAKE'
+define Build/CoreTargets
+configure:
+	$(Build/Configure)
+endef
+$(eval $(Build/CoreTargets))
+MAKE
+mkdir -p "$work/key-include/linux"
+printf '#define KERNEL_VERSION(a,b,c) (((a)<<16)+((b)<<8)+(c))\n#define LINUX_VERSION_CODE KERNEL_VERSION(6,12,0)\n' > "$work/key-include/linux/version.h"
+{
+  printf '#include "key-header.h"\n#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 0, 0)\n'
+  for callback in add get del; do
+    cat <<C
+static int rwnx_cfg80211_${callback}_key(unsigned char index,
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 4, 0)
+enum nl80211_key_type key_type)
+#else
+bool pairwise)
+#endif
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 4, 0)
+bool pairwise = key_type == NL80211_KEYTYPE_PAIRWISE;
+#endif
+return pairwise;
+}
+C
+  done
+  cat <<'C'
+struct cfg80211_ops ops = {
+    .add_key = rwnx_cfg80211_add_key,
+    .get_key = rwnx_cfg80211_get_key,
+    .del_key = rwnx_cfg80211_del_key,
+};
+int connect_wep(void) {
+    return rwnx_cfg80211_add_key(0,
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 4, 0)
+        NL80211_KEYTYPE_GROUP);
+#else
+        false);
+#endif
+}
+#endif
+C
+} > "$work/key-callbacks.c"
+awk -f "$project/devices/nanopi-r28s/wireless-guards.awk" "$work/key-callbacks.c" > "$work/key-adapted.c"
+[[ $(grep -c '^#if REXWRT_CFG80211_KEY_TYPE$' "$work/key-adapted.c") == 7 ]] || fail 'key callback, conversion or internal call guard not adapted'
+grep -q '^#if CFG80211_VERSION >= KERNEL_VERSION(6, 0, 0)$' "$work/key-adapted.c" || fail 'enclosing key API guard changed'
+for key_api in old typed; do
+  parameter='bool pairwise'
+  expected=0
+  if [[ "$key_api" == typed ]]; then parameter='enum nl80211_key_type type'; expected=1; fi
+  {
+    printf '#include <stdbool.h>\nenum nl80211_key_type { NL80211_KEYTYPE_GROUP, NL80211_KEYTYPE_PAIRWISE };\nstruct cfg80211_ops {\n'
+    for callback in add get del; do printf 'int (*%s_key)(unsigned char index, %s);\n' "$callback" "$parameter"; done
+    printf '};\n'
+  } > "$work/key-header.h"
+  make --no-print-directory -s -f "$work/key-configure.mk" AIC_DIR="$work" CFG80211_HEADER="$work/key-header.h" configure
+  grep -Fxq "#define REXWRT_CFG80211_KEY_TYPE $expected" "$work/rexwrt-compat.h" || fail "$key_api key API detection"
+  for wireless_version in "$((6*65536+18*256+55))" "$((7*65536+2*256))" "$((7*65536+12*256))"; do
+    cc -fsyntax-only -Werror=incompatible-pointer-types -Werror=enum-conversion \
+      -I"$work/key-include" -include "$work/rexwrt-compat.h" -DCFG80211_VERSION="$wireless_version" "$work/key-adapted.c" || fail "$key_api key callback types"
+  done
+done
+sed 's/enum nl80211_key_type type/unsigned int type/g' "$work/key-header.h" > "$work/unknown-key-header.h"
+if make --no-print-directory -s -f "$work/key-configure.mk" AIC_DIR="$work" CFG80211_HEADER="$work/unknown-key-header.h" configure > "$work/log" 2>&1; then
+  fail 'unknown key callback API accepted'
+fi
+grep -q 'Unrecognized cfg80211 key callbacks' "$work/log" || fail 'unknown key API diagnostic'
+printf 'PASS: key callbacks follow staged headers across stable, backported and future wireless versions\n'
+
 # Keep shared prototypes unique when upstream provides none, some or all of them.
 for supplied in 0 2 4; do
   source_root=$work/radxa-$supplied

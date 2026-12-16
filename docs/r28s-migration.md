@@ -7,9 +7,9 @@ There is no dependency on an unmerged OpenWrt PR or a personal fork.
 
 | Component | Source |
 | --- | --- |
-| Board devicetree | Linux mainline |
-| Bootloader | Official U-Boot `main`, falling back to official `next` while R28S is absent from `main` |
-| DDR and BL31 firmware | Official Rockchip rkbin; names and revision selected together by the latest OpenWrt package |
+| Board devicetree | Selected OpenWrt tree, with missing board support backported from official OpenWrt `main` |
+| Bootloader | Selected OpenWrt package, with missing support imported from official OpenWrt `main` |
+| DDR and BL31 firmware | Rockchip rkbin paired with the selected OpenWrt bootloader recipe |
 | Wireless integration | Armbian's current R28S configuration |
 | SDIO Wi-Fi driver and firmware | Radxa's current AIC8800 source and SDIO compatibility patch series |
 | UART Bluetooth protocol | Armbian's selected Rockchip vendor-kernel branch |
@@ -24,6 +24,8 @@ The selected OpenWrt stable or snapshot kernel is retained. The adapter reconstr
 affected files from that exact kernel release and OpenWrt's existing patch queues,
 then generates the board and Bluetooth changes. Wireless API guards use the
 OpenWrt cfg80211 backport version; core-kernel API guards keep the kernel version.
+Key callback guards follow the installed cfg80211 header because OpenWrt may
+backport the typed-key API ahead of the advertised wireless version.
 The Bluetooth H4 receive argument follows the reconstructed kernel header.
 Missing shared driver API declarations are added to their headers. Remaining vendor
 `missing-prototypes` diagnostics stay visible as warnings within the AIC8800 package;
@@ -33,8 +35,8 @@ Configuration also stops if required Wi-Fi or UART Bluetooth packages are droppe
 by `defconfig`.
 
 An existing OpenWrt R28S profile and its bootloader selection are retained. Otherwise,
-a separate package builds official U-Boot without replacing the shared Rockchip
-bootloader package. Its configuration loads OpenWrt's `boot.scr` from microSD/eMMC.
+missing bootloader support imports the complete official OpenWrt `main` U-Boot
+package, patch series, rkbin package and matching build helpers from one commit.
 
 All changes are staged in a temporary directory and checked together. `adapt
 --dry-run` validates them without writing into the OpenWrt checkout. A checkout is

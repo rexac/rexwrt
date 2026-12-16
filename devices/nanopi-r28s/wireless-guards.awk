@@ -14,6 +14,20 @@ function wireless(text) {
         # Nested wireless branches also determine their enclosing API guard.
         text=""
         for (i=first+1; i<NR; i++) text=text "\n" lines[i]
+        # Key callback changes may be backported before their upstream release.
+        # Only inspect the direct positive branch, so enclosing guards and
+        # unrelated wireless changes retain their existing version predicates.
+        key_text=""; nested=0
+        for (i=first+1; i<NR; i++) {
+            if (!nested && lines[i] ~ /^[[:space:]]*#[[:space:]]*(else|elif)/) break
+            if (lines[i] ~ /^[[:space:]]*#[[:space:]]*if(n?def)?([[:space:]]|\()/) nested++
+            if (!nested) key_text=key_text "\n" lines[i]
+            if (lines[i] ~ /^[[:space:]]*#[[:space:]]*endif/) nested--
+        }
+        if (lines[first] ~ /^[[:space:]]*#[[:space:]]*if[[:space:]]+(LINUX_VERSION_CODE|CFG80211_VERSION)[[:space:]]*>=[[:space:]]*KERNEL_VERSION\([0-9,[:space:]]+\)[[:space:]]*$/ &&
+            key_text ~ /enum[[:space:]]+nl80211_key_type|key_type[[:space:]]*==[[:space:]]*NL80211_KEYTYPE_PAIRWISE|NL80211_KEYTYPE_GROUP/) {
+            lines[first]="#if REXWRT_CFG80211_KEY_TYPE"
+        }
         # Optional call and callback arguments may contain no wireless names.
         # Inspect their unfinished prefix across sibling argument guards,
         # stopping at a completed statement or block so a preceding wireless

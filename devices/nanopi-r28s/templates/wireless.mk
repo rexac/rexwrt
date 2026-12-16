@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=aic8800-sdio
 PKG_VERSION:=0~@AIC@
-PKG_RELEASE:=11
+PKG_RELEASE:=12
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/radxa-pkg/aic8800.git
 PKG_SOURCE_VERSION:=@AIC@
@@ -10,7 +10,8 @@ PKG_MIRROR_HASH:=skip
 PKG_LICENSE:=GPL-2.0
 PKG_BUILD_PARALLEL:=1
 PKG_BUILD_DEPENDS:=mac80211
-STAMP_CONFIGURED_DEPENDS:=$(STAGING_DIR)/usr/include/mac80211-backport/backport/autoconf.h
+CFG80211_HEADER=$(STAGING_DIR)/usr/include/mac80211/net/cfg80211.h
+STAMP_CONFIGURED_DEPENDS:=$(STAGING_DIR)/usr/include/mac80211-backport/backport/autoconf.h $(CFG80211_HEADER)
 
 include $(INCLUDE_DIR)/kernel.mk
 include $(INCLUDE_DIR)/package.mk
@@ -57,9 +58,31 @@ define Build/Prepare
 	bash ./prepare.sh $(PKG_BUILD_DIR)
 endef
 
+# OpenWrt can backport API changes ahead of the advertised wireless version.
+# Inspect the installed callbacks after mac80211 has staged its patched headers.
+define Build/Configure
+	awk '\
+		/^struct cfg80211_ops[[:space:]]*\{/ { ops=1 } \
+		ops && /^};/ { ops=0 } \
+		ops && /\([[:space:]]*\*[[:space:]]*(add|get|del)_key[[:space:]]*\)/ { active=1; signature="" } \
+		active { signature=signature " " $$$$0 } \
+		active && /;[[:space:]]*$$$$/ { \
+			callbacks++; active=0; \
+			typed += (signature ~ /enum[[:space:]]+nl80211_key_type[[:space:]]/); \
+			pairwise += (signature ~ /bool[[:space:]]+pairwise[[:space:]]*[,)]/); \
+		} \
+		END { \
+			if (callbacks != 3 || !((typed == 3 && pairwise == 0) || (typed == 0 && pairwise == 3))) { \
+				print "Unrecognized cfg80211 key callbacks" > "/dev/stderr"; exit 1; \
+			} \
+			print "#define REXWRT_CFG80211_KEY_TYPE " (typed == 3); \
+		}' $(CFG80211_HEADER) > $(AIC_DIR)/rexwrt-compat.h
+endef
+
 NOSTDINC_FLAGS:= \
 	$(KERNEL_NOSTDINC_FLAGS) \
 	-DCFG80211_VERSION=$(CFG80211_VERSION) \
+	-include $(AIC_DIR)/rexwrt-compat.h \
 	-I$(STAGING_DIR)/usr/include/mac80211-backport \
 	-I$(STAGING_DIR)/usr/include/mac80211-backport/uapi \
 	-I$(STAGING_DIR)/usr/include/mac80211 \
